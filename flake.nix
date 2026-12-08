@@ -114,13 +114,14 @@
                 "touch $out"
             );
 
-          # 同梱の Copilot の SDK の runtime.node が dlopen する libssl を見つけられること（#10）
+          # 同梱の Copilot の SDK の runtime.node が dlopen する libssl を見つけられること（#10）。build の探し方に依らず、
+          # 置き場が変わって build が拾い漏らした runtime.node も落とすよう、名前だけで全部を探す
           copilotRuntimeFindsOpenssl =
             name: pkg:
             pkgs.runCommand "${name}-copilot-runtime-finds-openssl" { nativeBuildInputs = [ pkgs.patchelf ]; }
               ''
                 found=0
-                for f in $(find -L ${pkg}/lib \( -path '*/copilot-sdk-linux-*/prebuilds/*/runtime.node' -o -path '*/copilot/sdk/prebuilds/*/runtime.node' \)); do
+                for f in $(find -L ${pkg}/lib -name runtime.node); do
                   patchelf --print-rpath "$f" | tr : '\n' | grep -qx '${lib.getLib pkgs.openssl}/lib'
                   found=$((found + 1))
                 done
