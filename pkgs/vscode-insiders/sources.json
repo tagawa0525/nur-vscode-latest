@@ -1,8 +1,8 @@
 {
-  "version": "1.151.0-insider",
-  "commit": "29995c8b2db54a35ddb7b6c1fef20e4238828481",
+  "version": "1.152.0-insider",
+  "commit": "f264d4e47f8fb017364ec6a1d0ec07d2b72f60fd",
   "hashes": {
-    "x86_64-linux": "sha256-DIu/FgPa2BOQLqEaFqU1qNXz83bz0SOnzRCvFrs9cZ4=",
-    "aarch64-linux": "sha256-zurWqcAV8q5AnyRMF96I2uS8Pym83SONPEgqwoI1EN8="
+    "x86_64-linux": "sha256-dPZ6buXO5WfGy5f3jf6rePLRHe0dE9RCdGSEIEyf3Ng=",
+    "aarch64-linux": "sha256-pcButKT/OiIDyzW8NpA6pDEew3YBWQ0qPWklzimc650="
   }
 }
