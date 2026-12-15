@@ -1,0 +1,131 @@
+name: Claude fix for failed updates
+
+# When one of the update workflows fails, Claude reads the failed run's log,
+# fixes the cause and opens a pull request. It never pushes to main or merges:
+# the pull request waits for a maintainer.
+on:
+  workflow_run:
+    workflows:
+      - Update VSCode Insiders
+      - Update VSCode Stable
+      - Update flake.lock
+    types: [completed]
+
+permissions: {}
+
+# One investigation at a time; a second failure waits for the first to finish,
+# and then sees its pull request in the gate below
+concurrency:
+  group: claude-fix-update-failure
+  cancel-in-progress: false
+
+env:
+  # Claude's branches start with this; the gate below looks for open pull requests from them
+  FIX_BRANCH_PREFIX: claude/fix-update-failure-
+
+jobs:
+  gate:
+    # Only failures of the scheduled or manual runs on main of this repository
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      open_pr: ${{ steps.check.outputs.open_pr }}
+    steps:
+      - name: Look for an open fix pull request
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          OPEN=$(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+            --jq "[.[] | select(.head.ref | startswith(\"$FIX_BRANCH_PREFIX\")) | .html_url] | join(\" \")")
+          if [ -n "$OPEN" ]; then
+            echo "::notice::A fix pull request is already open, skipping: $OPEN"
+            echo "open_pr=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "open_pr=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  fix:
+    needs: gate
+    if: needs.gate.outputs.open_pr == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read # Read the failed run's log
+      id-token: write # The action exchanges the OIDC token for the Claude GitHub App's token
+    steps:
+      # The default branch at its latest commit, not the failed run's commit
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download the failed run's log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          # Outside the checkout, so it cannot end up in a commit
+          LOG_DIR="$RUNNER_TEMP/failed-run"
+          mkdir -p "$LOG_DIR"
+          gh run view "$RUN_ID" --repo "$REPO" > "$LOG_DIR/summary.txt"
+          gh run view "$RUN_ID" --repo "$REPO" --log-failed > "$LOG_DIR/failed.log" || true
+          # Keep the tail: the cause is at the end, and the whole log can be huge
+          tail -n 3000 "$LOG_DIR/failed.log" > "$LOG_DIR/failed-tail.log"
+          wc -l "$LOG_DIR"/*
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v26
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+          extra_nix_config: |
+            access-tokens = github.com=${{ github.token }}
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            The workflow "${{ github.event.workflow_run.name }}" failed on main.
+            Run: ${{ github.event.workflow_run.html_url }} (commit ${{ github.event.workflow_run.head_sha }})
+
+            Its summary and the tail of the failed steps' log are in
+            ${{ runner.temp }}/failed-run/summary.txt and ${{ runner.temp }}/failed-run/failed-tail.log
+            (the whole log: ${{ runner.temp }}/failed-run/failed.log).
+            The working directory is this repository at the latest main, which may be newer than the failed run.
+            Read README.md, docs/adr/ and .github/workflows/ first.
+
+            Task:
+            1. Find the cause from the log and the code.
+            2. Decide whether a change to this repository fixes it. Do NOT open a pull request when:
+               - the failure is transient or upstream (network error, Microsoft's API down, the architectures
+                 disagreeing, a rate limit, a runner problem),
+               - the push was rejected because main moved (the workflows fail on purpose and retry on the next run),
+               - main already has a fix.
+               In those cases, write the cause and why nothing was changed in your final message and stop.
+            3. Otherwise, make the smallest fix. Follow the existing style and the ADRs. Never weaken or skip a check,
+               and never pin a hash that the build did not verify.
+            4. Verify it with the same nix commands the failed workflow runs (for a package: its checks on x86_64-linux;
+               for flake.lock: `nix flake check -L`), as far as the time allows. Say in the pull request what you ran
+               and what you could not run.
+            5. Commit on a new branch whose name starts with `${{ env.FIX_BRANCH_PREFIX }}` (for example
+               `${{ env.FIX_BRANCH_PREFIX }}${{ github.event.workflow_run.id }}`), push that branch, and open a pull request
+               against main with `gh pr create`. In its body, link the failed run and explain the cause, the fix and the
+               verification.
+
+            Rules: never push to main, never force-push, never merge or approve a pull request,
+            and do not change .github/workflows/claude-fix-update-failure.yml.
+          claude_args: >-
+            --max-turns 40
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(nix:*),Bash(nix-prefetch-url:*),Bash(jq:*),Bash(curl:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git switch:*),Bash(git checkout:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh run view:*)"
+            --disallowedTools "Bash(git push origin main:*),Bash(git push origin HEAD:main:*),Bash(git push --force:*),Bash(git push -f:*),Bash(gh pr merge:*),Bash(gh pr review:*)"
