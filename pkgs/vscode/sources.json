@@ -1,8 +1,8 @@
 {
-  "version": "1.151.0",
-  "commit": "b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97",
+  "version": "1.151.1",
+  "commit": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d",
   "hashes": {
-    "x86_64-linux": "sha256-zkYNI8HlVsnxQDDBn70FbKAiTxAowFuIM/zZkzRy6sI=",
-    "aarch64-linux": "sha256-5B9AaqcpSIIpTcGpHy5S+wiC5W9jKhLoxcZP4A7oz9o="
+    "x86_64-linux": "sha256-wd64d5SO0vxiRe0CKHHpZcdRETh8p6N5AGAI1ThuglU=",
+    "aarch64-linux": "sha256-KbOhP7HnMGAjMMlkBql6OvtX+VyexdIOn7WazUtjlAQ="
   }
 }
